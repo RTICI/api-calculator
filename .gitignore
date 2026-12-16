@@ -3,3 +3,7 @@ __pycache__/
 .pytest_cache/
 reports/
 calculator-*.tar
+
+# Documents distributed separately from application source
+!.docs/
+!.docs/**

@@ -20,8 +20,9 @@
 ├── .gitignore
 ├── .semgrep.yml                 # учебные правила CWE-327 и CWE-95
 ├── ANALYSIS.md                  # проверяемые результаты и план исправления
-├── SECURITY_REPORT.md           # итоговый отчёт по результатам сканеров
-├── SECURITY_JSON_REPORTS.zip    # исходные JSON-отчёты инструментов
+├── .docs/                       # отчёт по безопасности и исходные JSON сканеров
+│   ├── SECURITY_REPORT.md
+│   └── SECURITY_JSON_REPORTS.zip
 ├── CHEATSHEET.md                # короткие ответы на вопросы защиты
 ├── app/
 │   ├── __init__.py
@@ -166,7 +167,7 @@ GitHub Actions сохраняет артефакты вида:
 
 Краткие ответы на экзаменационные вопросы собраны в [CHEATSHEET.md](CHEATSHEET.md); подробный разбор CVE, CWE и плана исправления — в [ANALYSIS.md](ANALYSIS.md).
 
-Отчёт по найденным результатам: [SECURITY_REPORT.md](SECURITY_REPORT.md). Отдельно приложен архив исходных JSON сканеров [SECURITY_JSON_REPORTS.zip](SECURITY_JSON_REPORTS.zip). Архив содержит локальные отчёты для `calculator:0.1.0`; JSON CI для версии `0.1.6` можно скачать из [Actions run #6 → Artifacts](https://github.com/RTICI/api-calculator/actions/runs/49852581433).
+Отчёт о находках находится в [`.docs/SECURITY_REPORT.md`](.docs/SECURITY_REPORT.md). Оригинальные JSON-отчёты Semgrep, pip-audit и Trivy собраны отдельно в [`.docs/SECURITY_JSON_REPORTS.zip`](.docs/SECURITY_JSON_REPORTS.zip); это локальный скан `calculator:0.1.0`. JSON последнего CI для версии `0.1.7` можно скачать из [Actions run #7 → Artifacts](https://github.com/RTICI/api-calculator/actions/runs/49853100778), артефакт `security-0.1.7-1`.
 
 ## Публикация работы в публичном GitHub-репозитории
 
