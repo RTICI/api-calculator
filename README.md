@@ -166,7 +166,7 @@ GitHub Actions сохраняет артефакты вида:
 
 Краткие ответы на экзаменационные вопросы собраны в [CHEATSHEET.md](CHEATSHEET.md); подробный разбор CVE, CWE и плана исправления — в [ANALYSIS.md](ANALYSIS.md).
 
-Отчёт по найденным результатам: [SECURITY_REPORT.md](SECURITY_REPORT.md). Отдельно приложен архив исходных JSON сканеров [SECURITY_JSON_REPORTS.zip](SECURITY_JSON_REPORTS.zip). Архив содержит локальные отчёты для `calculator:0.1.0`; JSON последнего CI для версии `0.1.5` можно скачать из [Actions run #5 → Artifacts](https://github.com/RTICI/api-calculator/actions/runs/49808858912).
+Отчёт по найденным результатам: [SECURITY_REPORT.md](SECURITY_REPORT.md). Отдельно приложен архив исходных JSON сканеров [SECURITY_JSON_REPORTS.zip](SECURITY_JSON_REPORTS.zip). Архив содержит локальные отчёты для `calculator:0.1.0`; JSON CI для версии `0.1.6` можно скачать из [Actions run #6 → Artifacts](https://github.com/RTICI/api-calculator/actions/runs/49852581433).
 
 ## Публикация работы в публичном GitHub-репозитории
 
