@@ -20,6 +20,8 @@
 ├── .gitignore
 ├── .semgrep.yml                 # учебные правила CWE-327 и CWE-95
 ├── ANALYSIS.md                  # проверяемые результаты и план исправления
+├── SECURITY_REPORT.md           # итоговый отчёт по результатам сканеров
+├── SECURITY_JSON_REPORTS.zip    # исходные JSON-отчёты инструментов
 ├── CHEATSHEET.md                # короткие ответы на вопросы защиты
 ├── app/
 │   ├── __init__.py
@@ -163,6 +165,8 @@ GitHub Actions сохраняет артефакты вида:
 Локальная папка `reports/` содержит архив и отчёты проверенного здесь образа. Не добавляйте архивы в публичный Git: `reports/` исключён из `.gitignore` и Docker build context.
 
 Краткие ответы на экзаменационные вопросы собраны в [CHEATSHEET.md](CHEATSHEET.md); подробный разбор CVE, CWE и плана исправления — в [ANALYSIS.md](ANALYSIS.md).
+
+Отчёт по найденным результатам: [SECURITY_REPORT.md](SECURITY_REPORT.md). Отдельно приложен архив исходных JSON сканеров [SECURITY_JSON_REPORTS.zip](SECURITY_JSON_REPORTS.zip). Архив содержит локальные отчёты для `calculator:0.1.0`; JSON последнего CI для версии `0.1.5` можно скачать из [Actions run #5 → Artifacts](https://github.com/RTICI/api-calculator/actions/runs/49808858912).
 
 ## Публикация работы в публичном GitHub-репозитории
 
