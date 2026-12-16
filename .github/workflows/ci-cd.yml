@@ -112,8 +112,20 @@ jobs:
           port=$(docker inspect --format '{{(index (index .NetworkSettings.Ports "8000/tcp") 0).HostPort}}' calculator-smoke)
           curl --fail --silent --show-error --retry 12 --retry-connrefused --retry-delay 1 \
             --max-time 3 "http://127.0.0.1:$port/health" > /dev/null
-          curl --fail --silent --show-error "http://127.0.0.1:$port/version" | \
-            python3 -c 'import json, sys; sys.exit(json.load(sys.stdin)["version"] != sys.argv[1])' "$APP_VERSION"
+          version_file="$RUNNER_TEMP/calculator-version.json"
+          for attempt in {1..12}; do
+            rm -f "$version_file"
+            if curl --fail --silent --show-error --max-time 3 \
+              --output "$version_file" "http://127.0.0.1:$port/version"; then
+              break
+            fi
+            if [[ "$attempt" -eq 12 ]]; then
+              exit 1
+            fi
+            sleep 1
+          done
+          python3 -c 'import json, sys; sys.exit(json.load(open(sys.argv[1]))["version"] != sys.argv[2])' \
+            "$version_file" "$APP_VERSION"
 
       - name: Install Python scanners in a separate environment
         id: scanner_setup
