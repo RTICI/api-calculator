@@ -42,11 +42,11 @@ Semgrep, аудит зависимостей pip-audit и сканировани
 ├── tests/
 │   └── test_main.py
 ├── docs/
-│   ├── Отчет_уязвимости_по_ГОСТ_7.32-2017.docx
+│   ├── Отчет_анализ_уязвимостей_API_калькулятор.docx
 │   ├── ANALYSIS.md              # разбор результатов и выбор базового образа
 │   ├── CHEATSHEET.md            # краткие ответы на вопросы к защите
 │   ├── SECURITY_REPORT.md       # отчёт по проверкам безопасности
-│   └── SECURITY_JSON_REPORTS.zip
+│   └── Исходные_JSON_отчеты_сканеров.zip
 ├── .dockerignore
 ├── .gitignore
 ├── .semgrep.yml
@@ -57,9 +57,10 @@ Semgrep, аудит зависимостей pip-audit и сканировани
 └── VERSION
 ```
 
-В `docs/SECURITY_JSON_REPORTS.zip` лежат исходные JSON-отчёты Semgrep, pip-audit и Trivy,
-а также `manifest.json` с контрольными суммами и областью сканирования. Подробности —
-в [docs/SECURITY_REPORT.md](docs/SECURITY_REPORT.md).
+Исходные JSON-отчёты Semgrep, pip-audit и Trivy собраны в
+[`docs/Исходные_JSON_отчеты_сканеров.zip`](docs/Исходные_JSON_отчеты_сканеров.zip).
+В архиве также есть `manifest.json` с контрольными суммами и областью сканирования.
+Итоги проверок описаны в [docs/SECURITY_REPORT.md](docs/SECURITY_REPORT.md).
 
 ## Запуск локально
 
@@ -157,8 +158,8 @@ Workflow `.github/workflows/ci-cd.yml` запускается при push в `ma
 ## Документация
 
 - [docs/SECURITY_REPORT.md](docs/SECURITY_REPORT.md) — итоги проверок безопасности.
-- [docs/Отчет_уязвимости_по_ГОСТ_7.32-2017.docx](docs/Отчет_уязвимости_по_ГОСТ_7.32-2017.docx) — отчёт в формате Word.
-- [docs/SECURITY_JSON_REPORTS.zip](docs/SECURITY_JSON_REPORTS.zip) — исходные JSON-отчёты сканеров.
+- [docs/Отчет_анализ_уязвимостей_API_калькулятор.docx](docs/Отчет_анализ_уязвимостей_API_калькулятор.docx) — исправленный отчёт в формате Word.
+- [docs/Исходные_JSON_отчеты_сканеров.zip](docs/Исходные_JSON_отчеты_сканеров.zip) — исходные JSON-отчёты сканеров.
 - [docs/ANALYSIS.md](docs/ANALYSIS.md) — разбор находок и выбор базового образа.
 - [docs/CHEATSHEET.md](docs/CHEATSHEET.md) — короткие ответы на вопросы к защите.
 
