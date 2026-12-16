@@ -1,0 +1,260 @@
+name: Calculator CI/CD
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  IMAGE_NAME: calculator
+  TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+
+jobs:
+  build:
+    if: ${{ !contains(github.event.head_commit.message, '[skip ci]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.value }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+
+      - name: Run pytest
+        run: |
+          python -m pip install --only-binary=:all: -r requirements-dev.txt
+          python -m pip check
+          python -m pytest -q
+
+      - name: Compute patch version
+        id: version
+        run: |
+          python - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          path = Path("VERSION")
+          version = path.read_text(encoding="utf-8").strip()
+          if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", version):
+              raise SystemExit("VERSION must be MAJOR.MINOR.PATCH")
+          major, minor, patch = map(int, version.split("."))
+          run_number = int(os.environ["GITHUB_RUN_NUMBER"])
+          candidate = f"{major}.{minor}.{patch + run_number}"
+          path.write_text(f"{candidate}\n", encoding="utf-8")
+          with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
+              print(f"value={candidate}", file=output)
+          PY
+
+      - name: Build no-cache versioned Alpine image with security updates
+        id: build_image
+        env:
+          APP_VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          mkdir -p reports "$RUNNER_TEMP/trivy-cache"
+          image="$IMAGE_NAME:$APP_VERSION"
+          docker build --pull --no-cache \
+            --build-arg "APP_VERSION=$APP_VERSION" \
+            --label "org.opencontainers.image.version=$APP_VERSION" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag "$image" .
+          docker image save --platform linux/amd64 \
+            --output "$RUNNER_TEMP/calculator-$APP_VERSION.tar" "$image"
+          {
+            printf 'version=%s\ncommit=%s\n' "$APP_VERSION" "$GITHUB_SHA"
+            docker image inspect --platform linux/amd64 \
+              --format 'image_id={{.Id}} platform={{.Os}}/{{.Architecture}} user={{.Config.User}} version={{index .Config.Env 7}}' \
+              "$image"
+          } > reports/build.txt
+          docker image inspect --platform linux/amd64 "$image" > "$RUNNER_TEMP/calculator-image-inspect.json"
+          python3 - "$RUNNER_TEMP/calculator-$APP_VERSION.tar" <<'PY' >> reports/build.txt
+          import hashlib
+          import json
+          import sys
+          import tarfile
+
+          with tarfile.open(sys.argv[1], "r:") as archive:
+              manifests = json.load(archive.extractfile("manifest.json"))
+              if len(manifests) != 1:
+                  raise SystemExit("The saved linux/amd64 image archive must contain one manifest")
+              config = archive.extractfile(manifests[0]["Config"])
+              if config is None:
+                  raise SystemExit("The saved Docker archive does not include its config JSON")
+              config_id = "sha256:" + hashlib.sha256(config.read()).hexdigest()
+              print(f"archive_config_id={config_id}")
+          PY
+
+      - name: Smoke test in non-root container
+        env:
+          APP_VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          expected_user=$(python3 -c 'import json, os; d=json.load(open(os.environ["RUNNER_TEMP"]+"/calculator-image-inspect.json")); print(d[0]["Config"]["User"])')
+          expected_version=$(python3 -c 'import json, os; d=json.load(open(os.environ["RUNNER_TEMP"]+"/calculator-image-inspect.json")); print(next((x.split("=",1)[1] for x in d[0]["Config"]["Env"] if x.startswith("APP_VERSION=")), ""))')
+          test "$expected_user" = "10001:10001"
+          test "$expected_version" = "$APP_VERSION"
+          docker run --detach --init --name calculator-smoke --read-only \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m --cap-drop ALL \
+            --security-opt no-new-privileges \
+            --env "APP_VERSION=$APP_VERSION" \
+            -p 127.0.0.1::8000 "$IMAGE_NAME:$APP_VERSION"
+          trap 'docker logs calculator-smoke || true; docker rm -f calculator-smoke >/dev/null || true' EXIT
+          test "$(docker exec calculator-smoke id -u)" = 10001
+          port=$(docker inspect --format '{{(index (index .NetworkSettings.Ports "8000/tcp") 0).HostPort}}' calculator-smoke)
+          curl --fail --silent --show-error --retry 12 --retry-connrefused --retry-delay 1 \
+            --max-time 3 "http://127.0.0.1:$port/health" > /dev/null
+          curl --fail --silent --show-error "http://127.0.0.1:$port/version" | \
+            python3 -c 'import json, sys; sys.exit(json.load(sys.stdin)["version"] != sys.argv[1])' "$APP_VERSION"
+
+      - name: Install Python scanners in a separate environment
+        id: scanner_setup
+        if: ${{ !cancelled() && steps.build_image.outcome == 'success' }}
+        run: |
+          python -m venv "$RUNNER_TEMP/scanners"
+          "$RUNNER_TEMP/scanners/bin/python" -m pip install --only-binary=:all: \
+            semgrep==1.189.0 pip-audit==2.10.1
+
+      - name: Semgrep — service source (blocking)
+        if: ${{ !cancelled() && steps.scanner_setup.outcome == 'success' }}
+        run: |
+          "$RUNNER_TEMP/scanners/bin/semgrep" scan --config .semgrep.yml \
+            --no-git-ignore --metrics off --disable-version-check --strict --error \
+            --json-output=reports/semgrep-app.json app
+
+      - name: Semgrep — lab source (report only)
+        if: ${{ !cancelled() && steps.scanner_setup.outcome == 'success' }}
+        run: |
+          "$RUNNER_TEMP/scanners/bin/semgrep" scan --config .semgrep.yml \
+            --no-git-ignore --metrics off --disable-version-check --strict \
+            --json-output=reports/semgrep-lab.json labs
+
+      - name: pip-audit — pinned runtime dependencies
+        if: ${{ !cancelled() && steps.scanner_setup.outcome == 'success' }}
+        run: |
+          "$RUNNER_TEMP/scanners/bin/pip-audit" --strict --disable-pip --no-deps \
+            --requirement requirements.txt --format json --output reports/pip-audit.json
+
+      - name: Trivy — Dockerfile misconfiguration
+        if: ${{ !cancelled() && steps.build_image.outcome == 'success' }}
+        run: |
+          docker run --rm --mount "type=bind,src=$PWD,dst=/src,readonly" \
+            --mount "type=bind,src=$PWD/reports,dst=/reports" \
+            --mount "type=bind,src=$RUNNER_TEMP/trivy-cache,dst=/root/.cache/trivy" \
+            "$TRIVY_IMAGE" config --severity HIGH,CRITICAL --exit-code 1 \
+            --format json --output /reports/trivy-config.json /src
+
+      - name: Trivy — dependency and source filesystem vulnerabilities
+        if: ${{ !cancelled() && steps.build_image.outcome == 'success' }}
+        run: |
+          docker run --rm --mount "type=bind,src=$PWD,dst=/src,readonly" \
+            --mount "type=bind,src=$PWD/reports,dst=/reports" \
+            --mount "type=bind,src=$RUNNER_TEMP/trivy-cache,dst=/root/.cache/trivy" \
+            "$TRIVY_IMAGE" fs --scanners vuln \
+            --skip-dirs /src/.git --skip-dirs /src/.venv --skip-dirs /src/reports \
+            --severity HIGH,CRITICAL --exit-code 1 --no-progress --format json \
+            --output /reports/trivy-fs.json /src
+
+      - name: Trivy — built image vulnerabilities
+        if: ${{ !cancelled() && steps.build_image.outcome == 'success' }}
+        env:
+          APP_VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          set +e
+          docker run --rm \
+            --mount "type=bind,src=$RUNNER_TEMP/calculator-$APP_VERSION.tar,dst=/image.tar,readonly" \
+            --mount "type=bind,src=$PWD/reports,dst=/reports" \
+            --mount "type=bind,src=$RUNNER_TEMP/trivy-cache,dst=/root/.cache/trivy" \
+            "$TRIVY_IMAGE" image --input /image.tar --scanners vuln \
+            --severity HIGH,CRITICAL --exit-code 1 --no-progress --format json \
+            --output /reports/trivy-image.json
+          scan_exit_code=$?
+          set -e
+
+          # Validate the exact Docker config extracted from the archive, not a mutable tag/index ID.
+          if [[ ! -s reports/trivy-image.json ]]; then
+            exit "$scan_exit_code"
+          fi
+          python3 - reports/trivy-image.json reports/build.txt <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          build = Path(sys.argv[2]).read_text(encoding="utf-8")
+          try:
+              expected = next(
+                  line.split("=", 1)[1]
+                  for line in build.splitlines()
+                  if line.startswith("archive_config_id=")
+              )
+          except StopIteration:
+              raise SystemExit("Build report is missing the saved archive's config ID")
+          actual = report.get("Metadata", {}).get("ImageID")
+          if actual != expected:
+              raise SystemExit(f"Trivy scanned image {actual}, expected saved archive {expected}")
+          print(f"Verified Trivy report image ID: {actual}")
+          PY
+          exit "$scan_exit_code"
+
+      - name: Upload security reports even when checks fail
+        if: ${{ always() && steps.build_image.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: security-${{ steps.version.outputs.value }}-${{ github.run_attempt }}
+          path: |
+            reports/*.json
+            reports/build.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish scanned Docker archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: calculator-image-${{ steps.version.outputs.value }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/calculator-${{ steps.version.outputs.value }}.tar
+          if-no-files-found: error
+          retention-days: 30
+
+  tag:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+      - name: Publish annotated Git tag
+        env:
+          APP_VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          tag="v$APP_VERSION"
+          remote_tags=$(git ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}")
+          if [[ -n "$remote_tags" ]]; then
+            existing_commit=$(printf '%s\n' "$remote_tags" | \
+              awk -v peeled="refs/tags/$tag^{}" '$2 == peeled { print $1 }')
+            if [[ -z "$existing_commit" ]]; then
+              git fetch origin "refs/tags/$tag:refs/tags/$tag"
+              existing_commit=$(git rev-parse "$tag^{commit}")
+            fi
+            if [[ "$existing_commit" != "$GITHUB_SHA" ]]; then
+              printf 'Tag %s already points to another commit (%s)\n' \
+                "$tag" "$existing_commit" >&2
+              exit 1
+            fi
+            exit 0
+          fi
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            tag -a "$tag" "$GITHUB_SHA" -m "Calculator $APP_VERSION [skip ci]"
+          git push origin "refs/tags/$tag"

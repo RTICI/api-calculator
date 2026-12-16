@@ -1,0 +1,15 @@
+rules:
+  - id: calculator-python-md5
+    languages: [python]
+    severity: WARNING
+    message: Use SHA-256 instead of MD5 when collision resistance is required.
+    pattern: hashlib.md5(...)
+    metadata:
+      cwe: "CWE-327: Use of a Broken or Risky Cryptographic Algorithm"
+  - id: calculator-python-dynamic-eval
+    languages: [python]
+    severity: ERROR
+    message: Use an explicit operation allowlist instead of dynamically evaluating code.
+    pattern: eval(...)
+    metadata:
+      cwe: "CWE-95: Improper Neutralization of Directives in Dynamically Evaluated Code"
